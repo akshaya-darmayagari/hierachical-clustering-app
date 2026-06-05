@@ -1,10 +1,9 @@
+import os
 import streamlit as st
 import pandas as pd
 import numpy as np
 import joblib
 import matplotlib.pyplot as plt
-import scipy.cluster.hierarchy as sch
-from sklearn.cluster import AgglomerativeClustering
 
 # Page config
 st.set_page_config(
@@ -92,14 +91,42 @@ st.markdown("""
 </div>
 """, unsafe_allow_html=True)
 
-# Load Model & Scaler
+# Dynamic path resolution to prevent FileNotFoundError on Streamlit Cloud
+DIR_PATH = os.path.dirname(os.path.abspath(__file__))
+model_path = os.path.join(DIR_PATH, "models", "hc_proxy_model.pkl")
+scaler_path = os.path.join(DIR_PATH, "models", "scaler.pkl")
+
+# Load Model & Scaler safely
 try:
-    proxy = joblib.load("models/hc_proxy_model.pkl")
-    scaler = joblib.load("models/scaler.pkl")
-    df = pd.read_csv("data/mall_customers.csv")
+    proxy = joblib.load(model_path)
+    scaler = joblib.load(scaler_path)
 except FileNotFoundError:
-    st.error("Model artifacts not found. Please run model_training.py first.")
+    st.error(f"Model artifacts not found. Expected paths:\n- {model_path}\n- {scaler_path}")
     st.stop()
+
+# Dynamic file resolver for dataset path safety on the cloud
+file_path = None
+possible_names = [
+    os.path.join(DIR_PATH, "data", "Mall_Customers .csv"),
+    os.path.join(DIR_PATH, "data", "Mall_Customers.csv"),
+    os.path.join(DIR_PATH, "data", "Mall_customers.csv")
+]
+for name in possible_names:
+    if os.path.exists(name):
+        file_path = name
+        break
+
+if file_path is None and os.path.exists(os.path.join(DIR_PATH, "data")):
+    for f in os.listdir(os.path.join(DIR_PATH, "data")):
+        if "Mall_Customers" in f or "Mall_customers" in f:
+            file_path = os.path.join(DIR_PATH, "data", f)
+            break
+
+if file_path is None:
+    st.error("Could not locate Mall Customers CSV file in the 'data/' folder.")
+    st.stop()
+
+df = pd.read_csv(file_path)
 
 # Preprocess dataset to find true cluster mappings for visuals
 df_processed = df.drop("CustomerID", axis=1)
@@ -162,6 +189,9 @@ with tab_analytics:
         """)
         
     with col_plot:
+        X_scaled = scaler.transform(df_processed)
+        labels = proxy.predict(X_scaled)
+        
         fig, ax = plt.subplots(figsize=(8, 4.5), facecolor="#f5f3ff")
         ax.set_facecolor("#ffffff")
         
@@ -245,3 +275,4 @@ with tab_calculator:
         </div>
         """, unsafe_allow_html=True)
         
+    
